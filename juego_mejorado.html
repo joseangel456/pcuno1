@@ -1,0 +1,242 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<title>Juego: Círculo vs Cuadrados (Armas y Clic)</title>
+<style>
+  body {
+    margin: 0;
+    background: #111;
+    overflow: hidden;
+  }
+  canvas {
+    display: block;
+    margin: auto;
+    background: #222;
+    border: 2px solid white;
+  }
+</style>
+</head>
+<body>
+<canvas id="game" width="800" height="600"></canvas>
+<script>
+const canvas = document.getElementById("game");
+const ctx = canvas.getContext("2d");
+
+// Jugador
+let player = { x: 400, y: 300, r: 15, speed: 0.3, maxSpeed: 4, vx: 0, vy: 0, weapon: "pistol", ammo: 0 };
+
+// Cursor
+let mouse = { x: 400, y: 300 };
+
+// Balas, enemigos, armas
+let bullets = [];
+let enemies = [];
+let weapons = [];
+let score = 0;
+let paused = false;
+
+// Controles
+let keys = {};
+document.addEventListener("keydown", e => {
+    keys[e.key] = true;
+    if (e.key.toLowerCase() === "p") paused = !paused;
+});
+document.addEventListener("keyup", e => keys[e.key] = false);
+
+// Seguir cursor
+canvas.addEventListener("mousemove", e => {
+    let rect = canvas.getBoundingClientRect();
+    mouse.x = e.clientX - rect.left;
+    mouse.y = e.clientY - rect.top;
+});
+
+// Disparo con clic izquierdo
+canvas.addEventListener("mousedown", e => {
+    if (e.button === 0) shoot();
+});
+
+// Generar enemigo
+function spawnEnemy() {
+    if (paused) return;
+    let side = Math.floor(Math.random() * 4);
+    let x, y;
+    if (side === 0) { x = 0; y = Math.random() * canvas.height; }
+    else if (side === 1) { x = canvas.width; y = Math.random() * canvas.height; }
+    else if (side === 2) { x = Math.random() * canvas.width; y = 0; }
+    else { x = Math.random() * canvas.width; y = canvas.height; }
+    enemies.push({ x, y, size: 20, speed: 1.2 });
+}
+
+// Generar arma aleatoria
+function spawnWeapon() {
+    if (paused) return;
+    let types = ["pistol", "shotgun"];
+    let type = types[Math.floor(Math.random() * types.length)];
+    weapons.push({ x: Math.random()*canvas.width, y: Math.random()*canvas.height, size: 12, type });
+}
+
+// Disparar
+function shoot() {
+    if (player.ammo > 0 && !paused) {
+        let dx = mouse.x - player.x;
+        let dy = mouse.y - player.y;
+        let dist = Math.hypot(dx, dy);
+        let baseAngle = Math.atan2(dy, dx);
+
+        if (player.weapon === "pistol") {
+            bullets.push({
+                x: player.x, y: player.y,
+                dx: (dx / dist) * 6,
+                dy: (dy / dist) * 6,
+                size: 5
+            });
+            player.ammo--;
+        }
+        else if (player.weapon === "shotgun") {
+            for (let i = -2; i <= 2; i++) {
+                let angle = baseAngle + i * 0.1;
+                bullets.push({
+                    x: player.x, y: player.y,
+                    dx: Math.cos(angle) * 6,
+                    dy: Math.sin(angle) * 6,
+                    size: 4
+                });
+            }
+            player.ammo--;
+        }
+    }
+}
+
+// Movimiento con inercia
+function movePlayer() {
+    if (keys["ArrowUp"]) player.vy -= player.speed;
+    if (keys["ArrowDown"]) player.vy += player.speed;
+    if (keys["ArrowLeft"]) player.vx -= player.speed;
+    if (keys["ArrowRight"]) player.vx += player.speed;
+
+    player.vx = Math.max(-player.maxSpeed, Math.min(player.maxSpeed, player.vx));
+    player.vy = Math.max(-player.maxSpeed, Math.min(player.maxSpeed, player.vy));
+
+    player.x += player.vx;
+    player.y += player.vy;
+
+    player.vx *= 0.9;
+    player.vy *= 0.9;
+
+    player.x = Math.max(player.r, Math.min(canvas.width - player.r, player.x));
+    player.y = Math.max(player.r, Math.min(canvas.height - player.r, player.y));
+}
+
+// Movimiento de enemigos
+function moveEnemies() {
+    enemies.forEach((e, i) => {
+        let dx = player.x - e.x;
+        let dy = player.y - e.y;
+        let dist = Math.hypot(dx, dy);
+        e.x += (dx / dist) * e.speed;
+        e.y += (dy / dist) * e.speed;
+        if (dist < player.r + e.size/2) {
+            alert("¡Has perdido! Puntuación: " + score);
+            document.location.reload();
+        }
+    });
+}
+
+// Movimiento de balas
+function moveBullets() {
+    bullets.forEach((b, bi) => {
+        b.x += b.dx;
+        b.y += b.dy;
+        if (b.x < 0 || b.x > canvas.width || b.y < 0 || b.y > canvas.height) {
+            bullets.splice(bi, 1);
+        }
+        enemies.forEach((e, ei) => {
+            let dist = Math.hypot(b.x - e.x, b.y - e.y);
+            if (dist < b.size + e.size/2) {
+                enemies.splice(ei, 1);
+                bullets.splice(bi, 1);
+                score += 10;
+            }
+        });
+    });
+}
+
+// Revisar armas
+function checkWeapons() {
+    weapons.forEach((w, wi) => {
+        let dist = Math.hypot(player.x - w.x, player.y - w.y);
+        if (dist < player.r + w.size) {
+            weapons.splice(wi, 1);
+            player.weapon = w.type;
+            player.ammo = (w.type === "pistol") ? 15 : 8;
+        }
+    });
+}
+
+// Dibujar
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+
+    ctx.beginPath();
+    ctx.moveTo(player.x, player.y);
+    ctx.lineTo(mouse.x, mouse.y);
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.stroke();
+
+    ctx.beginPath();
+    ctx.arc(player.x, player.y, player.r, 0, Math.PI*2);
+    ctx.fillStyle = "cyan";
+    ctx.fill();
+
+    ctx.fillStyle = "red";
+    enemies.forEach(e => ctx.fillRect(e.x - e.size/2, e.y - e.size/2, e.size, e.size));
+
+    weapons.forEach(w => {
+        ctx.fillStyle = (w.type === "pistol") ? "lime" : "orange";
+        ctx.fillRect(w.x - w.size/2, w.y - w.size/2, w.size, w.size);
+    });
+
+    ctx.fillStyle = "yellow";
+    bullets.forEach(b => {
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.size, 0, Math.PI*2);
+        ctx.fill();
+    });
+
+    ctx.fillStyle = "white";
+    ctx.font = "16px Arial";
+    ctx.fillText("Puntuación: " + score, 10, 20);
+    ctx.fillText("Arma: " + player.weapon, 10, 40);
+    ctx.fillText("Munición: " + player.ammo, 10, 60);
+
+    if (paused) {
+        ctx.fillStyle = "rgba(0,0,0,0.5)";
+        ctx.fillRect(0, 0, canvas.width, canvas.height);
+        ctx.fillStyle = "white";
+        ctx.font = "40px Arial";
+        ctx.fillText("PAUSA", canvas.width/2 - 60, canvas.height/2);
+    }
+}
+
+// Bucle principal
+function gameLoop() {
+    if (!paused) {
+        movePlayer();
+        moveEnemies();
+        moveBullets();
+        checkWeapons();
+    }
+    draw();
+    requestAnimationFrame(gameLoop);
+}
+
+// Spawners
+setInterval(spawnEnemy, 1500);
+setInterval(spawnWeapon, 5000);
+
+// Iniciar
+gameLoop();
+</script>
+</body>
+</html>
